@@ -1,0 +1,6 @@
+
+== End-to-end vs local mock, 1000 orders each (loopback) ==
+  httpx transport (baseline)         pre-send p50   11.4µs | total p50  1058.9µs  p99  1890.0µs
+  raw + inline Ed25519 signing       pre-send p50   47.6µs | total p50   306.2µs  p99   373.2µs
+  raw + presigned headers            pre-send p50    6.6µs | total p50   256.8µs  p99   377.4µs
+  raw + presigned + hedged           pre-send p50    7.9µs | total p50   500.3µs  p99   697.1µs

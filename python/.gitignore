@@ -1,0 +1,12 @@
+# secrets
+*.pem
+*.pub
+*.key
+.env
+.env.*
+# environments / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
