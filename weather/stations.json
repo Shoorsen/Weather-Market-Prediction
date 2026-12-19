@@ -1,0 +1,20 @@
+{
+  "_note": "Only enable a station after checking its series ticker and settlement station in the market rules on Kalshi. The startup rules check disables any station whose rules don't mention rules_keyword. std_utc_offset is local STANDARD time (no daylight saving), because the NWS climate day is midnight to midnight standard time all year.",
+  "risk": {
+    "margin_f": 1,
+    "max_contracts_per_order": 10,
+    "max_exposure_per_event": 20.0,
+    "max_exposure_per_day": 50.0,
+    "min_edge_per_contract": 0.01,
+    "max_price": 0.98
+  },
+  "stations": [
+    {"city": "New York (Central Park)", "station": "KNYC", "series": "KXHIGHNY", "std_utc_offset": -5, "rules_keyword": "Central Park", "enabled": true},
+    {"city": "Chicago (Midway)", "station": "KMDW", "series": "KXHIGHCHI", "std_utc_offset": -6, "rules_keyword": "Midway", "enabled": true},
+    {"city": "Miami", "station": "KMIA", "series": "KXHIGHMIA", "std_utc_offset": -5, "rules_keyword": "Miami", "enabled": false},
+    {"city": "Austin", "station": "KAUS", "series": "KXHIGHAUS", "std_utc_offset": -6, "rules_keyword": "Austin", "enabled": false},
+    {"city": "Denver", "station": "KDEN", "series": "KXHIGHDEN", "std_utc_offset": -7, "rules_keyword": "Denver", "enabled": false},
+    {"city": "Philadelphia", "station": "KPHL", "series": "KXHIGHPHIL", "std_utc_offset": -5, "rules_keyword": "Philadelphia", "enabled": false},
+    {"city": "Houston (Hobby)", "station": "KHOU", "series": "KXHIGHHOU", "std_utc_offset": -6, "rules_keyword": "Hobby", "enabled": false}
+  ]
+}

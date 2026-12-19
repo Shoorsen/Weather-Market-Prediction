@@ -1,0 +1,9 @@
+.venv/
+results/
+cpp/kalshi-fast
+cpp/kalshi-fix
+showcase/data.json
+weather/logs/
+__pycache__/
+*.pem
+STOP

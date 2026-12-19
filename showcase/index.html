@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalshi low-latency client</title>
+<meta name="claude:search" content="A project showcase for a low-latency order client for the Kalshi prediction-market exchange, written in C++ and Rust. It shows an order round-trip latency histogram, a language benchmark with a time breakdown, and an order-book replay with a scrubbable timeline, position limits, a rate-limit gauge and a kill switch. Black and white with a mint field, like an engineering portfolio page or trading dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#0b0b0b,#f1f1f1);--mute:light-dark(#555,#a3a3a3);--line:light-dark(#e2e2e2,#262626);--field:light-dark(#b8f5d0,#0d0d0d);--fink:light-dark(#0b0b0b,#b8f5d0);--acc:light-dark(#0b0b0b,#b8f5d0);--accbg:light-dark(#b8f5d0,#173325);--soft:light-dark(#f4f4f4,#121212)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:10px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.note{font-size:13px;color:var(--mute)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+nav{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-block:14px}
+nav b{font-family:"Space Grotesk",sans-serif;font-size:18px}
+nav .links{display:flex;gap:18px;flex-wrap:wrap}
+nav a{color:var(--ink);text-decoration:none;font-size:15px}
+nav a:hover{text-decoration:underline}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:min(78vh,640px)}
+.hero .num{background:var(--field);color:var(--fink);display:flex;flex-direction:column;justify-content:center;gap:18px}
+.hero h1{font-size:clamp(32px,4.2vw,52px)}
+.hero .big{font-size:clamp(64px,9vw,132px);letter-spacing:-.02em}
+.hero .big small{font-size:.32em;font-weight:500;margin-left:6px}
+.hero .row{display:flex;gap:28px;flex-wrap:wrap}
+.hero .row div{font-size:15px}
+.hero .row strong{display:block;font-family:"Space Grotesk",sans-serif;font-size:30px}
+.hero .chart{display:flex;flex-direction:column;justify-content:center;gap:10px}
+#hist{width:100%;height:clamp(240px,34vw,380px);display:block}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr);min-height:0}}
+</style>
+<nav class="band" style="padding-block:14px">
+  <b>kalshi-fast</b>
+  <div class="links"><a href="#bench">Benchmark</a><a href="#replay">Replay</a><a href="#arch">Architecture</a><a href="#notes">Design notes</a></div>
+</nav>
+<header class="hero">
+  <div class="num band">
+    <h1 id="head">Built to get an order to Kalshi's engine and back in about two milliseconds</h1>
+    <div class="big" id="p50">2.15<small>ms median</small></div>
+    <div class="row">
+      <div><strong id="p90">–</strong>90th percentile</div>
+      <div><strong id="p99">–</strong>99th percentile</div>
+      <div><strong id="nobs">–</strong>orders measured</div>
+    </div>
+    <p style="margin:0">A C++17 order client that signs with Ed25519 and sends hand-built HTTP over one warm TLS socket, with a matching Rust client for comparison.</p>
+  </div>
+  <div class="chart band">
+    <h3 style="font-size:20px">Round-trip latency, send to exchange acknowledgement</h3>
+    <svg id="hist" role="img" aria-label="Histogram of order round-trip latency"></svg>
+    <div class="note" id="src">Sample data: simulated from AWS us-east-2. Load your own measurements at the foot of the page.</div>
+  </div>
+</header>
+
+<style>
+.bench{display:grid;gap:22px;margin-top:22px}
+.bench .lab{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.bench .lab b{font-family:"Space Grotesk",sans-serif;font-size:19px}
+.bench .lab span{color:var(--mute);font-size:14px}
+.bar{display:flex;height:42px;border-radius:6px;overflow:hidden;background:var(--soft)}
+.bar i{display:flex;align-items:center;padding-inline:8px;font-style:normal;font-size:13px;white-space:nowrap;overflow:hidden}
+.bar .s{background:var(--ink);color:var(--bg)}
+.bar .k{background:var(--accbg);color:light-dark(#0b0b0b,#b8f5d0)}
+.bar .w{background:light-dark(#d7d7d7,#2e2e2e)}
+.bar.best{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+<section class="band" id="bench" style="border-top:1px solid var(--line)">
+ <div class="wrap">
+  <h2>Cutting layers matters more than the language</h2>
+  <p>Median round trip for one limit order, split into signing, client stack (HTTP, TLS framing, serialization) and wire plus exchange time. Signing and the client stack are what the code controls; the rest is the network and Kalshi. A connection that is already open is the biggest single win over a naive client.</p>
+  <div class="bench" id="benchRows"></div>
+  <p class="note" style="margin-top:14px" id="benchSrc">Sample data: illustrative figures, to be replaced with measured runs.</p>
+ </div>
+</section>
+
+<style>
+#replay{background:var(--soft)}
+.rp{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;margin-top:20px}
+@media(max-width:860px){.rp{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:18px}
+.ladder{display:grid;gap:3px;font-variant-numeric:tabular-nums}
+.lv{display:grid;grid-template-columns:64px minmax(0,1fr) 92px;align-items:center;gap:10px;height:30px;font-size:14px}
+.lv .d{height:100%;border-radius:4px;position:relative}
+.lv.a .d span{background:light-dark(#d7d7d7,#333)}
+.lv.b .d span{background:var(--ink);opacity:.85}
+.lv .d span{position:absolute;inset:0 auto 0 0;border-radius:4px}
+.lv .me{justify-self:end;background:var(--accbg);color:light-dark(#0b0b0b,#b8f5d0);border:1.5px solid var(--acc);border-radius:20px;padding:1px 9px;font-size:13px;font-weight:600}
+.spread{text-align:center;font-size:13px;color:var(--mute);padding:4px 0}
+.ctl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
+#t{flex:1 1 220px;accent-color:var(--ink);height:44px}
+select{min-height:44px;border-radius:8px;border:1.5px solid var(--ink);background:var(--bg);padding:0 10px;font-size:16px}
+.gauge{margin-bottom:16px}
+.gauge .h{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}
+.gauge .h b{font-family:"Space Grotesk",sans-serif;font-size:18px}
+.track{height:14px;border-radius:7px;background:var(--soft);position:relative;overflow:hidden}
+.track span{position:absolute;top:0;bottom:0;background:var(--ink);border-radius:7px}
+.track .zero{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
+#kill{width:100%;min-height:56px;font-size:18px;background:var(--ink);color:var(--bg);border-color:var(--ink);margin:6px 0 8px}
+#kill.on{background:var(--accbg);color:light-dark(#0b0b0b,#b8f5d0);border-color:var(--acc)}
+.status{display:inline-block;padding:2px 10px;border-radius:20px;font-size:13px;font-weight:600;background:var(--accbg);color:light-dark(#0b0b0b,#b8f5d0)}
+.status.off{background:var(--ink);color:var(--bg)}
+#log{list-style:none;margin:12px 0 0;padding:0;font-size:14px;font-variant-numeric:tabular-nums;max-height:300px;overflow:auto}
+#log li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+#log li em{font-style:normal;color:var(--mute)}
+#log li.hl{font-weight:600}
+</style>
+<section class="band" id="replay">
+ <div class="wrap">
+  <h2>Replay: the strategy quoting a live order book</h2>
+  <p>A market maker quoting both sides at the best price. Scrub the timeline, watch amends follow the market, and hit the kill switch to batch-cancel everything that is resting.</p>
+  <p class="note" id="replaySrc">Sample data: a seeded simulation of a Kalshi-style book, Basic-tier rate budget (100 tokens/s, 10 per order).</p>
+  <div class="rp">
+   <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
+      <h3 style="font-size:20px" id="bookName">KXSAMPLE-26DEC · YES book</h3><span class="note" id="clock">t = 0.0 s</span>
+    </div>
+    <div class="ladder" id="ladder" style="margin-top:12px"></div>
+    <div class="ctl">
+      <button id="play" type="button">Pause</button>
+      <input id="t" type="range" min="0" max="599" value="240" aria-label="Replay time">
+      <select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select>
+    </div>
+   </div>
+   <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
+      <h3 style="font-size:20px">Risk controls</h3><span class="status" id="st">Quoting</span>
+    </div>
+    <div class="gauge"><div class="h"><span>Position (limit ±50)</span><b id="posv">0</b></div><div class="track"><div class="zero"></div><span id="posb"></span></div></div>
+    <div class="gauge"><div class="h"><span>Write budget left</span><b id="tokv">100</b></div><div class="track"><span id="tokb" style="left:0"></span></div></div>
+    <button id="kill" type="button">Kill switch: cancel all</button>
+    <div class="note" id="stats">0 orders sent · 0 fills</div>
+    <ul id="log" aria-live="polite"></ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<style>
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin-top:22px}
+.flow div{flex:1 1 150px;border:1.5px solid var(--ink);border-radius:10px;padding:14px}
+.flow div b{display:block;font-family:"Space Grotesk",sans-serif;font-size:18px;margin-bottom:4px}
+.flow div span{font-size:14px;color:var(--mute)}
+.flow div.x{background:var(--field);color:var(--fink);border-color:var(--fink)}
+.flow div.x span{color:inherit;opacity:.8}
+.flow .ar{flex:0 0 auto;border:0;padding:0;display:flex;align-items:center;font-size:22px}
+.side{margin-top:14px;border:1.5px dashed var(--mute);border-radius:10px;padding:14px;font-size:15px}
+</style>
+<section class="band" id="arch" style="border-top:1px solid var(--line)">
+ <div class="wrap">
+  <h2>One process owns the key and the socket</h2>
+  <p>The hot path never touches the network stack setup, a proxy or a JSON library. The dashboard is read-only plus a few commands, so the private key never leaves the trading process.</p>
+  <div class="flow">
+   <div><b>Strategy</b><span>Decides price and size; pre-generated client order ids</span></div><div class="ar">→</div>
+   <div><b>Ed25519 signer</b><span>Signs timestamp + method + path, reused context, ~30 µs</span></div><div class="ar">→</div>
+   <div><b>Warm TLS socket</b><span>One write per order, TCP_NODELAY, HTTP/1.1 keep-alive</span></div><div class="ar">→</div>
+   <div class="x"><b>Kalshi API</b><span>Create Order V2 → matching engine → ack with ts_ms</span></div>
+  </div>
+  <div class="side"><b>Dashboard</b> (this page) ← local WebSocket ← trading process: positions, fills, latency samples. Commands go back the other way: pause, resume, kill switch.</div>
+ </div>
+</section>
+
+<style>
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:24px;margin-top:20px}
+.notes h3{font-size:20px;margin-bottom:8px}
+.notes p{font-size:15px}
+</style>
+<section class="band" id="notes" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>Design decisions</h2>
+  <div class="notes">
+   <div><h3>Ed25519 over RSA</h3><p>RSA-PSS signing can cost around a millisecond in slower stacks. Ed25519 is tens of microseconds and Kalshi recommends it.</p></div>
+   <div><h3>Warm one socket, keep it</h3><p>DNS, TCP and TLS happen before the first order. An idle ping keeps the connection open so no order pays a handshake.</p></div>
+   <div><h3>Never resend blindly</h3><p>If the socket dies mid-order the state is unknown. The client reports the client order id to reconcile instead of risking a duplicate.</p></div>
+   <div><h3>Rate budget is a risk limit</h3><p>Orders and cancels draw from the same token bucket, so the kill switch uses batch cancel, the cheapest message, and the gauge shows headroom.</p></div>
+  </div>
+ </div>
+</section>
+
+<style>
+details{margin-top:4px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+textarea{width:100%;min-height:120px;border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);padding:10px;font-size:16px}
+footer{border-top:1px solid var(--line)}
+</style>
+<footer class="band">
+ <div class="wrap">
+  <details>
+   <summary>Load your own measurements</summary>
+   <p class="note">Load the data.json made by build_data.py to replace every sample figure on the page: latency, benchmark and replay.</p>
+   <div class="ctl" style="margin-bottom:18px"><label for="file" style="font-weight:600">data.json</label><input id="file" type="file" accept=".json,application/json"><span class="note" id="fileMsg"></span></div>
+   <p class="note">Or paste just round-trip times in milliseconds, separated by commas, spaces or new lines (at least 20). The headline numbers and histogram update in place.</p>
+   <textarea id="own" placeholder="2.31, 2.08, 2.44, 1.97 …"></textarea>
+   <div class="ctl"><button id="useOwn" type="button">Use my numbers</button><button id="reset" type="button">Back to sample</button><span class="note" id="ownMsg"></span></div>
+  </details>
+  <p class="note" style="margin-top:24px">Built by Shoorsen Gandhi · C++17, OpenSSL, Rust · Figures marked as sample are simulated.</p>
+ </div>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=R=>Math.sqrt(-2*Math.log(R()||1e-9))*Math.cos(2*Math.PI*R());
+const lat=R=>{let x=2.15*Math.exp(.2*gauss(R));if(R()<.025)x+=1.5+R()*4;return x};
+const pct=(a,p)=>a[Math.min(a.length-1,Math.floor(p*a.length))];
+
+/* ---------- sample data (used until real data is loaded) ---------- */
+const L=rng(7),sampleLat=Array.from({length:5000},()=>lat(L));
+const sampleBench=[
+  {name:'Python baseline',detail:'requests, RSA-PSS, new connection per order',sign:1.10,stack:0.95,wire:12.9},
+  {name:'Rust',detail:'reqwest + rustls, Ed25519, warm pool',sign:0.03,stack:0.14,wire:2.05},
+  {name:'C++',detail:'raw HTTP/1.1 on OpenSSL, Ed25519, one warm socket',sign:0.03,stack:0.04,wire:2.05}];
+// Prices are integer ten-thousandths of a dollar (5600 = $0.56), matching build_data.py.
+const sampleFrames=(()=>{const M=rng(42),F=[];let mid=56;
+  for(let t=0;t<600;t++){
+    if(M()<.06)mid+=M()<.5?-1:1;mid=Math.max(8,Math.min(92,mid));
+    const lv=d=>Array.from({length:6},(_,i)=>[(mid+d*(1+i))*100,15+Math.floor(M()*185)]);
+    const asks=lv(1),bids=lv(-1),tk=M()<.1?{side:M()<.5?'sell':'buy',size:3+Math.floor(M()*14)}:null;
+    F.push({t:t*100,bids,asks,tk});
+  }return F})();
+
+let latency=sampleLat,bench=sampleBench,frames=sampleFrames,meta=null,ticker='KXSAMPLE-26DEC';
+
+/* ---------- latency histogram ---------- */
+const svg=$('hist');
+function draw(){
+  const s=[...latency].sort((a,b)=>a-b),p50=pct(s,.5),p90=pct(s,.9),p99=pct(s,.99);
+  $('p50').firstChild.nodeValue=p50.toFixed(2);
+  $('p90').textContent=p90.toFixed(2)+' ms';$('p99').textContent=p99.toFixed(2)+' ms';
+  $('nobs').textContent=s.length.toLocaleString();
+  const W=svg.clientWidth,H=svg.clientHeight,pl=8,pb=28,pt=28;
+  const lo=Math.max(0,Math.floor(pct(s,.002)*2)/2),hi=Math.ceil(pct(s,.995)*2)/2+.5;
+  const nb=Math.max(20,Math.min(60,Math.floor(W/9))),bw=(hi-lo)/nb,c=new Array(nb).fill(0);
+  for(const v of s){const i=Math.floor((v-lo)/bw);if(i>=0&&i<nb)c[i]++}
+  const mx=Math.max(...c),x=v=>pl+(v-lo)/(hi-lo)*(W-2*pl),y=n=>H-pb-n/mx*(H-pb-pt);
+  let g='';c.forEach((n,i)=>{g+=`<rect x="${x(lo+i*bw).toFixed(1)}" y="${y(n).toFixed(1)}" width="${Math.max(1,x(lo+bw)-x(lo)-1.5).toFixed(1)}" height="${(H-pb-y(n)).toFixed(1)}" fill="var(--ink)" opacity="${lo+(i+.5)*bw>p99?.35:.9}" rx="1.5"/>`});
+  const step=hi-lo>16?4:hi-lo>8?2:hi-lo>3?1:.5;
+  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)if(x(v)>24&&x(v)<W-24)g+=`<text x="${x(v)}" y="${H-8}" font-size="13" text-anchor="middle" fill="var(--mute)">${+v.toFixed(1)} ms</text>`;
+  for(const [v,t] of [[p50,'median'],[p99,'p99']]){const X=x(v),right=X>W-110;g+=`<line x1="${X}" x2="${X}" y1="${pt-6}" y2="${H-pb}" stroke="var(--acc)" stroke-width="2" stroke-dasharray="4 3"/><text x="${right?X-5:X+5}" y="${pt-10}" font-size="13" font-weight="600" text-anchor="${right?'end':'start'}" fill="var(--ink)">${t} ${v.toFixed(2)}</text>`}
+  svg.innerHTML=g;
+  if(meta&&latency!==sampleLat&&!meta.pasted){
+    $('head').textContent=`Orders reach Kalshi's ${meta.env==='prod'?'matching engine':'demo exchange'} and back in ${p50.toFixed(1)} ms`;
+    $('src').textContent=`Measured ${meta.date} from ${meta.location} against Kalshi ${meta.env}: send to acknowledgement, ${s.length} orders.`;
+  }else if(latency!==sampleLat){
+    $('src').textContent=`Your pasted measurements: ${s.length} orders.`;
+  }else $('src').textContent='Sample data: simulated from AWS us-east-2. Load your own measurements at the foot of the page.';
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+
+/* ---------- benchmark ---------- */
+function drawBench(){
+  const tot=b=>b.sign+b.stack+b.wire,bmax=Math.max(...bench.map(tot)),best=bench.reduce((a,b)=>tot(b)<tot(a)?b:a);
+  $('benchRows').innerHTML=bench.map(b=>{const T=tot(b),pc=v=>(v/T*100).toFixed(2)+'%',f=v=>+v.toFixed(3);
+    return `<div><div class="lab"><b>${esc(b.name)} · ${T.toFixed(2)} ms</b><span>${esc(b.detail)}${b.n?` · ${b.n} orders`:''}</span></div>
+    <div class="bar${b===best?' best':''}" style="width:${(T/bmax*100).toFixed(2)}%;min-width:220px"><i class="s" style="width:${pc(b.sign)}">${b.sign/T>.12?'sign '+f(b.sign):''}</i><i class="k" style="width:${pc(b.stack)}">${b.stack/T>.12?'stack '+f(b.stack):''}</i><i class="w" style="flex:1">wire + exchange ${f(b.wire)}</i></div>
+    <div class="note" style="margin-top:4px">sign ${f(b.sign)} ms · client stack ${f(b.stack)} ms · wire + exchange ${f(b.wire)} ms</div></div>`}).join('');
+  $('benchSrc').textContent=bench===sampleBench?'Sample data: illustrative figures, to be replaced with measured runs.':
+    `Measured ${meta.date} from ${meta.location} against Kalshi ${meta.env}. Medians; each order is a post-only $0.01 bid, cancelled right after.`;
+}
+
+/* ---------- replay ---------- */
+const LIM=50,SIZE=10,CAP=100,RATE=100,COST=10; // Basic tier: 100 write tokens/s, 10 per order
+const px=p=>'$'+(p/10000).toFixed(p%100?4:2);
+let toggles=[];
+function sim(T){
+  let tok=CAP,pos=0,halted=false,sent=0,fills=0,prevT=frames[0].t;const my={bid:null,ask:null},log=[];
+  const add=(t,txt,hl)=>log.push({t,txt,hl}),ackOf=t=>latency[(t*7919)%latency.length];
+  for(let t=0;t<=T;t++){
+    const f=frames[t],bb=f.bids[0][0],ba=f.asks[0][0];
+    tok=Math.min(CAP,tok+RATE*(f.t-prevT)/1000);prevT=f.t;
+    for(const g of toggles)if(g.t===t){
+      if(g.kill){const n=(my.bid?1:0)+(my.ask?1:0);tok=Math.max(0,tok-2*n);my.bid=my.ask=null;halted=true;add(t,`Kill switch: batch cancel ${n} order${n===1?'':'s'} (${2*n} tokens)`,1)}
+      else{halted=false;add(t,'Strategy resumed',1)}
+    }
+    // fills on orders resting from the previous step
+    const fill=(sd,q,at)=>{const o=my[sd];q=Math.min(q,o.rem);o.rem-=q;pos+=sd==='bid'?q:-q;fills++;
+      add(t,`Fill: ${sd==='bid'?'bought':'sold'} ${q} @ ${px(at)}`,1);if(!o.rem)my[sd]=null};
+    if(f.tk){const sd=f.tk.side==='sell'?'bid':'ask',o=my[sd];if(o&&o.px===(sd==='bid'?bb:ba))fill(sd,f.tk.size,o.px)}
+    else{ // recorded book: paper fill only when the market trades through our price
+      if(my.bid&&ba<=my.bid.px)fill('bid',my.bid.rem,my.bid.px);
+      if(my.ask&&bb>=my.ask.px)fill('ask',my.ask.rem,my.ask.px);
+    }
+    if(!halted)for(const sd of ['bid','ask']){
+      const want=sd==='bid'?bb:ba,ok=sd==='bid'?pos<LIM:pos>-LIM,o=my[sd];
+      if(!ok){if(o&&tok>=COST){tok-=COST;my[sd]=null;add(t,`Position ${pos}: limit hit, pulled ${sd}`,1)}continue}
+      if(!o||o.px!==want){
+        if(tok<COST){add(t,`Rate budget empty, ${sd} held`);continue}
+        tok-=COST;sent++;my[sd]={px:want,rem:o?o.rem:SIZE};
+        add(t,`${o?'Amend':'New'} ${sd} ${my[sd].rem} @ ${px(want)} · ack ${ackOf(t).toFixed(2)} ms`);
+      }
+    }
+  }
+  return {tok:Math.floor(tok),pos,halted,sent,fills,my,log,f:frames[T]};
+}
+
+let T=240,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches,timer=null;
+const secs=t=>((frames[t].t-frames[0].t)/1000);
+function render(){
+  const s=sim(T),f=s.f,bb=f.bids[0][0],ba=f.asks[0][0];
+  const mx=Math.max(1,...f.bids.map(l=>l[1]),...f.asks.map(l=>l[1]));
+  const row=([p,sz],cls,me)=>`<div class="lv ${cls}"><span>${px(p)}</span><div class="d"><span style="width:${Math.min(100,(sz+me)/mx*100).toFixed(1)}%"></span></div>${me?`<span class="me">you · ${me}</span>`:'<span class="note" style="justify-self:end">'+(+sz.toFixed(2)).toLocaleString()+'</span>'}</div>`;
+  let h='';for(let i=f.asks.length-1;i>=0;i--){const l=f.asks[i];h+=row(l,'a',s.my.ask&&s.my.ask.px===l[0]?s.my.ask.rem:0)}
+  h+=`<div class="spread">spread ${+((ba-bb)/100).toFixed(2)}¢ · mid ${px(Math.round((ba+bb)/2))}</div>`;
+  for(const l of f.bids)h+=row(l,'b',s.my.bid&&s.my.bid.px===l[0]?s.my.bid.rem:0);
+  $('ladder').innerHTML=h;
+  $('clock').textContent=`t = ${secs(T).toFixed(1)} s of ${secs(frames.length-1).toFixed(0)}`;
+  $('posv').textContent=(s.pos>0?'+':'')+s.pos;
+  const w=Math.min(50,Math.abs(s.pos)/LIM*50),pb=$('posb');pb.style.width=w+'%';pb.style.left=(s.pos>=0?50:50-w)+'%';
+  $('tokv').textContent=s.tok+' / '+CAP;$('tokb').style.width=(s.tok/CAP*100)+'%';
+  const st=$('st');st.textContent=s.halted?'Halted':'Quoting';st.className='status'+(s.halted?' off':'');
+  const k=$('kill');k.textContent=s.halted?'Resume strategy':'Kill switch: cancel all';k.className=s.halted?'on':'';
+  $('stats').textContent=`${s.sent} orders sent · ${s.fills} fills`;
+  $('log').innerHTML=s.log.slice(-14).reverse().map(e=>`<li class="${e.hl?'hl':''}"><em>${secs(e.t).toFixed(1)} s</em><span>${e.txt}</span></li>`).join('');
+  $('t').value=T;
+}
+function setPlay(on){playing=on;$('play').textContent=on?'Pause':'Play';clearInterval(timer);
+  if(on){const dt=Math.max(50,(frames[1].t-frames[0].t))/+$('speed').value;
+    timer=setInterval(()=>{T+=1;if(T>=frames.length){T=frames.length-1;setPlay(false)}render()},dt)}}
+function setFrames(F,name,note){
+  frames=F;ticker=name;toggles=[];T=Math.min(T,F.length-1);
+  $('t').max=F.length-1;$('bookName').textContent=name+' · YES book';$('replaySrc').textContent=note;
+}
+$('play').addEventListener('click',()=>{if(!playing&&T>=frames.length-1)T=0;setPlay(!playing)});
+$('speed').addEventListener('change',()=>setPlay(playing));
+$('t').addEventListener('input',e=>{T=+e.target.value;render()});
+$('kill').addEventListener('click',()=>{const h=sim(T).halted;toggles=toggles.filter(g=>g.t<T);toggles.push({t:T,kill:!h});render()});
+
+/* ---------- loading real data ---------- */
+const okFrames=F=>Array.isArray(F)&&F.length>=20&&F.every(f=>Number.isFinite(f.t)&&Array.isArray(f.bids)&&f.bids.length&&Array.isArray(f.asks)&&f.asks.length&&[...f.bids,...f.asks].every(l=>Number.isFinite(l[0])&&Number.isFinite(l[1])));
+function applyData(d){
+  const m=d&&d.meta,lt=d&&d.latency;
+  if(!m||!Array.isArray(lt)||lt.length<20||!lt.every(Number.isFinite))throw new Error('missing meta or latency (need 20+ samples)');
+  meta={env:m.env==='prod'?'prod':'demo',location:String(m.location||'unknown location'),date:String(m.date||'')};
+  latency=lt;
+  if(Array.isArray(d.bench)&&d.bench.length&&d.bench.every(b=>['sign','stack','wire'].every(k=>Number.isFinite(b[k]))))
+    bench=d.bench.map(b=>({name:String(b.name),detail:String(b.detail||''),n:b.n|0,sign:b.sign,stack:b.stack,wire:b.wire}));
+  if(d.book&&okFrames(d.book.frames)){
+    const F=d.book.frames.map(f=>({t:f.t,bids:f.bids.slice(0,6),asks:f.asks.slice(0,6)}));
+    setFrames(F,String(d.book.ticker||'Recorded market'),`Recorded ${meta.date} from Kalshi ${meta.env}: ${F.length} snapshots over ${((F[F.length-1].t-F[0].t)/1000).toFixed(0)} s. The strategy is paper-traded on the real book: it fills only when the market trades through its price, and ack times come from your measured latencies.`);
+  }
+  draw();drawBench();render();setPlay(playing);
+}
+$('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;
+  f.text().then(t=>{applyData(JSON.parse(t));$('fileMsg').textContent=`Loaded ${f.name}.`})
+   .catch(err=>{$('fileMsg').textContent='Could not use that file: '+err.message})});
+$('useOwn').addEventListener('click',()=>{
+  const v=($('own').value.match(/\d+(\.\d+)?/g)||[]).map(Number).filter(n=>n>0&&n<10000);
+  if(v.length<20){$('ownMsg').textContent=`Found ${v.length} numbers; need at least 20.`;return}
+  latency=v;meta=Object.assign({},meta||{},{pasted:true});$('ownMsg').textContent=`Using ${v.length} measurements.`;draw();
+});
+$('reset').addEventListener('click',()=>{latency=sampleLat;bench=sampleBench;meta=null;setFrames(sampleFrames,'KXSAMPLE-26DEC','Sample data: a seeded simulation of a Kalshi-style book, Basic-tier rate budget (100 tokens/s, 10 per order).');
+  $('head').textContent="Built to get an order to Kalshi's engine and back in about two milliseconds";$('ownMsg').textContent='';draw();drawBench();render()});
+
+drawBench();render();setPlay(playing);
+// A data.json published next to this page (or on GitHub Pages) replaces the sample automatically.
+fetch('data.json').then(r=>r.ok?r.json():null).then(d=>{if(d)applyData(d)}).catch(()=>{});
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
