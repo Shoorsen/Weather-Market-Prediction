@@ -120,23 +120,26 @@ def plan(m: dict, p: float, pos: int, cfg: dict, reduce_only: bool = False) -> P
     return out
 
 
-def exit_check(m: dict, pos: int, avg_cost: float | None, cfg: dict):
+def exit_check(m: dict, pos: int, avg_cost: float | None, cfg: dict, own_price: float | None = None):
     """Sell what we hold at today's price when it locks in enough profit (take_profit) or caps a
     loss (stop_loss), whatever the model thinks. Both are dollars per contract after the taker
-    fee; 0 turns a rule off. Returns ("bid"|"ask", price, size, reason) or None."""
+    fee; 0 turns a rule off. own_price is our own best resting order on the side we would trade
+    into (our bid when holding YES, our ask when holding NO): unless someone else offers a better
+    price, the trade could hit our own order and Kalshi would cancel it as a self-trade, so we wait.
+    Returns ("bid"|"ask", price, size, reason) or None."""
     tp, sl = cfg.get("take_profit", 0) or 0, cfg.get("stop_loss", 0) or 0
     if not pos or avg_cost is None or not (tp or sl):
         return None
     rate = 0.07 * cfg.get("fee_multiplier", 1.0)
     if pos > 0:                                   # hold YES: sell into the best YES bid
         px, size = _f(m.get("yes_bid_dollars")), _f(m.get("yes_bid_size_fp"))
-        if px is None:
+        if px is None or (own_price is not None and px <= own_price + 1e-9):
             return None
         gain = px - avg_cost - fee(px, rate)
         side = "ask"
     else:                                         # hold NO: buy YES at the best ask to close
         px, size = _f(m.get("yes_ask_dollars")), _f(m.get("yes_ask_size_fp"))
-        if px is None:
+        if px is None or (own_price is not None and px >= own_price - 1e-9):
             return None
         gain = (1 - px) - avg_cost - fee(px, rate)
         side = "bid"

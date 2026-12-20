@@ -93,6 +93,15 @@ class Strategy(unittest.TestCase):
         self.assertEqual(S.exit_check(m, -3, 0.60, cfg)[:3], ("bid", 0.60, 3))    # NO cost 60c, now worth 40c
         self.assertIsNone(S.exit_check(m, 3, 0.36, {"take_profit": 0, "stop_loss": 0}))
 
+    def test_exit_ignores_our_own_quotes(self):
+        cfg = {"take_profit": 0.10, "stop_loss": 0.10}
+        m = mk("between", 35, 36, "35 to 36", bid="0.45", ask="0.55")
+        self.assertIsNone(S.exit_check(m, 1, 0.30, cfg, own_price=0.45))          # best bid is ours
+        self.assertEqual(S.exit_check(m, 1, 0.30, cfg, own_price=0.44)[:3], ("ask", 0.45, 1))
+        self.assertIsNone(S.exit_check(m, 1, 0.80, cfg, own_price=0.45))          # stop loss: same rule
+        self.assertIsNone(S.exit_check(m, -1, 0.30, cfg, own_price=0.55))         # best ask is ours
+        self.assertEqual(S.exit_check(m, -1, 0.30, cfg, own_price=0.56)[:3], ("bid", 0.55, 1))
+
     def test_ranges_match_kalshi_labels(self):
         self.assertEqual(S.yes_range(mk("greater", 66, None, "67° or above")), (67, None))
         self.assertEqual(S.yes_range(mk("between", 75, 76, "75° to 76°")), (75, 76))

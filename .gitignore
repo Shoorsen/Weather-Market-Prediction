@@ -8,3 +8,6 @@ __pycache__/
 *.pem
 .DS_Store
 STOP
+tempbot/logs/
+tempbot/budget-*.json
+tempbot/.forecast_urls.json

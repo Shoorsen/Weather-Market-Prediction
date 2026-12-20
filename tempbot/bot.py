@@ -68,6 +68,7 @@ DEFAULT_CFG = {
     "take_cooldown_s": 30,
     "take_profit": 0.10,           # sell a position once that locks in >= this per contract (0 = off)
     "stop_loss": 0.0,              # sell once the loss reaches this per contract (0 = off)
+    "exit_retry_s": 60,            # after a take-profit/stop-loss order fills nothing, wait this long to retry
     "min_return": 0.08,            # skip a resting quote whose expected profit / money tied up is below this
                                    # (e.g. selling a 5c longshot ties up 95c to make ~5c); exits always allowed         # wait between immediate trades on the same range
     "fee_multiplier": 1.0,
@@ -211,6 +212,8 @@ def main():
     last_disc, last_poll, t0 = 0.0, 0.0, time.time()
     seq = 0
     last_take: dict[tuple[str, str], float] = {}
+    exit_miss: dict[str, float] = {}   # ticker -> when a take-profit/stop-loss order last filled nothing
+    last_fill = 0.0                    # contracts filled immediately by the most recent place()
     log("start", mode="LIVE" if args.live else "paper", env=env_name(), prefix=prefix,
         risk={x: cfg[x] for x in ("edge", "take_edge", "quote_size", "max_position", "max_event_exposure")})
 
@@ -226,8 +229,9 @@ def main():
         log("cancel", market=o["ticker"], side=o["side"], price=o["price"], status=st, why=why)
 
     def place(ticker, side, price, size, tif, why):
-        nonlocal seq
+        nonlocal seq, last_fill
         seq += 1
+        last_fill = 0.0
         coid = f"{prefix}{seq}"
         taker = tif != "good_till_canceled"
         cost = order_cost(ticker, side, price, size, taker)
@@ -243,6 +247,7 @@ def main():
             log("paper", action="place", market=ticker, side=side, price=f"{price:.2f}", size=size, tif=tif, why=why)
             return True
         st, body = k.place(ticker, side, price, size, tif, tif == "good_till_canceled", coid)
+        last_fill = float(body.get("fill_count") or 0) if st == 201 else 0.0
         if st == 201 and tif == "good_till_canceled" and float(body.get("remaining_count") or size) > 0:
             mine[coid] = {**rec, "order_id": body.get("order_id")}
         log("order", market=ticker, side=side, price=f"{price:.2f}", size=size, tif=tif, status=st,
@@ -403,11 +408,16 @@ def main():
                     p = est.prob_range(*rng)
                     pl = S.plan(m, p, pos.get(tk, 0), cfg, reduce_only)
                     q = pos.get(tk, 0)
-                    ex = S.exit_check(m, q, expo.get(tk, 0) / abs(q) if q else None, cfg)
-                    if ex:
+                    # our own best resting price on the side an exit would trade into
+                    own = (max((o["price"] for o in by_side[(tk, "bid")]), default=None) if q > 0 else
+                           min((o["price"] for o in by_side[(tk, "ask")]), default=None))
+                    ex = S.exit_check(m, q, expo.get(tk, 0) / abs(q) if q else None, cfg, own)
+                    if ex and time.time() - exit_miss.get(tk, 0) >= cfg["exit_retry_s"]:
                         side, px, n, why = ex
                         if place(tk, side, px, n, "immediate_or_cancel", why):
                             actions += 1
+                            if last_fill <= 0:
+                                exit_miss[tk] = time.time()
                         continue           # quotes for this range resume next cycle
                     if pl.take and time.time() - last_take.get((tk, pl.take[0]), 0) < cfg["take_cooldown_s"]:
                         pl.take = None     # same direction too soon; the opposite direction (an exit) is never held
