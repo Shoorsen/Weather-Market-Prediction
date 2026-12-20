@@ -1,0 +1,30 @@
+{
+  "contact": "shoorsengandhi@gmail.com",
+  "series": [],
+  "max_events": 8,
+  "cycle_s": 10,
+  "trade_tomorrow": false,
+  "stop_before_close_min": 20,
+  "max_spend": 40.0,
+  "edge": 0.04,
+  "take_edge": 0.12,
+  "quote_size": 1,
+  "max_position": 15,
+  "inventory_skew": 0.03,
+  "max_event_exposure": 15.0,
+  "max_total_exposure": 40.0,
+  "max_actions_per_cycle": 24,
+  "take_cooldown_s": 30,
+  "requote_tolerance": 0.02,
+  "metar_slow_s": 60,
+  "stale_obs_min": 100,
+  "stale_forecast_h": 4,
+  "sanity_max_diff_f": 6,
+  "model": {
+    "gap_sd_f": 0.7,
+    "sigma0_f": 1.2,
+    "sigma_per_hour_f": 0.15,
+    "sigma_max_f": 4.0,
+    "bias_tau_h": 6.0
+  }
+}

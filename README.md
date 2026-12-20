@@ -8,6 +8,7 @@ Low-latency order client for the Kalshi exchange, with tools to measure it and a
 | `cpp/kalshi_fix.cpp` | FIX order client (sign once at logon, then short tag=value messages); same `--bench` and `--gateway` modes. See `cpp/FIX.md` |
 | `cpp/tools/` | Python baseline, order-book recorder, and `build_data.py` that makes `data.json` |
 | `rust/` | Rust client (reqwest + rustls, Ed25519) for comparison |
+| `tempbot/` | Temperature market bot: forecasts today's high/low from METARs + the NWS hourly forecast, then quotes, re-quotes and trades every range continuously. See `tempbot/README.md` |
 | `weather/` | Weather signal engine: METARs → lower bound on the official high → trades on decided ranges via the C++ gateway |
 | `showcase/` | Static showcase page; put `data.json` next to `index.html` to show real measurements |
 
@@ -34,6 +35,10 @@ export KALSHI_KEY_ID=<key id> KALSHI_KEY_PATH=<Ed25519 key .pem>
 ## Live demo
 
 `python3 demo.py` runs the whole demo on Kalshi's demo exchange: finds a temperature market, benchmarks both clients, compares them, and writes the showcase data. Add `--with-weather` to include the weather engine. Press Enter between steps, or add `--no-pause`.
+
+## Temperature bot
+
+See `tempbot/README.md`. Start with `python3 tempbot/bot.py` (paper mode), then `--live` on demo.
 
 ## Weather engine
 
