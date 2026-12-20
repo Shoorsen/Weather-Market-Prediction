@@ -85,6 +85,14 @@ def mk(st, f, c, label, bid=None, ask=None, bs="50.00", az="50.00"):
 
 
 class Strategy(unittest.TestCase):
+    def test_take_profit_and_stop_loss(self):
+        cfg = {"take_profit": 0.10, "stop_loss": 0.15}
+        m = mk("between", 33, 34, "33 to 34", bid="0.55", ask="0.60")
+        self.assertEqual(S.exit_check(m, 3, 0.36, cfg)[:3], ("ask", 0.55, 3))     # YES bought 36c, bid 55c
+        self.assertIsNone(S.exit_check(m, 3, 0.50, cfg))                          # only +3c after fee
+        self.assertEqual(S.exit_check(m, -3, 0.60, cfg)[:3], ("bid", 0.60, 3))    # NO cost 60c, now worth 40c
+        self.assertIsNone(S.exit_check(m, 3, 0.36, {"take_profit": 0, "stop_loss": 0}))
+
     def test_ranges_match_kalshi_labels(self):
         self.assertEqual(S.yes_range(mk("greater", 66, None, "67° or above")), (67, None))
         self.assertEqual(S.yes_range(mk("between", 75, 76, "75° to 76°")), (75, 76))

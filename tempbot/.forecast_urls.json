@@ -4,5 +4,6 @@
  "KSDF": "https://api.weather.gov/gridpoints/LMK/51,74/forecast/hourly",
  "KMCO": "https://api.weather.gov/gridpoints/MLB/29,63/forecast/hourly",
  "KMIA": "https://api.weather.gov/gridpoints/MFL/105,51/forecast/hourly",
- "KBOS": "https://api.weather.gov/gridpoints/BOX/73,101/forecast/hourly"
+ "KBOS": "https://api.weather.gov/gridpoints/BOX/73,101/forecast/hourly",
+ "KDCA": "https://api.weather.gov/gridpoints/LWX/97,69/forecast/hourly"
 }

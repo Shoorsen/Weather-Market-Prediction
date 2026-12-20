@@ -118,3 +118,33 @@ def plan(m: dict, p: float, pos: int, cfg: dict, reduce_only: bool = False) -> P
         if px <= 0.99 and room_sell >= 1:
             out.ask = (px, int(min(size, room_sell)))
     return out
+
+
+def exit_check(m: dict, pos: int, avg_cost: float | None, cfg: dict):
+    """Sell what we hold at today's price when it locks in enough profit (take_profit) or caps a
+    loss (stop_loss), whatever the model thinks. Both are dollars per contract after the taker
+    fee; 0 turns a rule off. Returns ("bid"|"ask", price, size, reason) or None."""
+    tp, sl = cfg.get("take_profit", 0) or 0, cfg.get("stop_loss", 0) or 0
+    if not pos or avg_cost is None or not (tp or sl):
+        return None
+    rate = 0.07 * cfg.get("fee_multiplier", 1.0)
+    if pos > 0:                                   # hold YES: sell into the best YES bid
+        px, size = _f(m.get("yes_bid_dollars")), _f(m.get("yes_bid_size_fp"))
+        if px is None:
+            return None
+        gain = px - avg_cost - fee(px, rate)
+        side = "ask"
+    else:                                         # hold NO: buy YES at the best ask to close
+        px, size = _f(m.get("yes_ask_dollars")), _f(m.get("yes_ask_size_fp"))
+        if px is None:
+            return None
+        gain = (1 - px) - avg_cost - fee(px, rate)
+        side = "bid"
+    n = min(abs(pos), int(size or abs(pos)))
+    if n < 1:
+        return None
+    if tp and gain >= tp:
+        return side, px, n, f"take profit: {gain:+.2f}/contract vs cost {avg_cost:.2f}"
+    if sl and gain <= -sl:
+        return side, px, n, f"stop loss: {gain:+.2f}/contract vs cost {avg_cost:.2f}"
+    return None

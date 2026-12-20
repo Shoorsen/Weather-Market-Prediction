@@ -6,4 +6,5 @@ showcase/data.json
 weather/logs/
 __pycache__/
 *.pem
+.DS_Store
 STOP

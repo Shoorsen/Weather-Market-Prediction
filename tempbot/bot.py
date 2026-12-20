@@ -66,6 +66,8 @@ DEFAULT_CFG = {
     "metar_slow_s": 60,            # METAR check interval outside minutes :45-:59 (catches special reports)
     "requote_tolerance": 0.02,     # keep a resting quote if it's within this of the new price...
     "take_cooldown_s": 30,
+    "take_profit": 0.10,           # sell a position once that locks in >= this per contract (0 = off)
+    "stop_loss": 0.0,              # sell once the loss reaches this per contract (0 = off)
     "min_return": 0.08,            # skip a resting quote whose expected profit / money tied up is below this
                                    # (e.g. selling a 5c longshot ties up 95c to make ~5c); exits always allowed         # wait between immediate trades on the same range
     "fee_multiplier": 1.0,
@@ -400,6 +402,13 @@ def main():
                         continue
                     p = est.prob_range(*rng)
                     pl = S.plan(m, p, pos.get(tk, 0), cfg, reduce_only)
+                    q = pos.get(tk, 0)
+                    ex = S.exit_check(m, q, expo.get(tk, 0) / abs(q) if q else None, cfg)
+                    if ex:
+                        side, px, n, why = ex
+                        if place(tk, side, px, n, "immediate_or_cancel", why):
+                            actions += 1
+                        continue           # quotes for this range resume next cycle
                     if pl.take and time.time() - last_take.get((tk, pl.take[0]), 0) < cfg["take_cooldown_s"]:
                         pl.take = None     # same direction too soon; the opposite direction (an exit) is never held
                     if pl.take:

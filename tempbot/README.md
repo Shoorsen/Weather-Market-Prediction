@@ -163,6 +163,8 @@ get counted twice, which only makes the bot stop sooner, never later. The consol
 | `max_event_exposure` / `max_total_exposure` | 15 / 40 | dollars at risk before it only reduces |
 | `take_cooldown_s` | 30 | wait between immediate trades in the same direction on a range |
 | `min_return` | 0.08 | skip a resting quote whose expected profit is under 8% of the money it ties up (exits always allowed) |
+| `take_profit` | 0.10 | sell a position as soon as selling locks in at least this much profit per contract, after fees (0 = off) |
+| `stop_loss` | 0 (off) | sell once the loss per contract reaches this. Off by default: on thin markets it mostly sells at the worst price |
 | `requote_tolerance` | 0.02 | keep a resting order if it's within this of the new price |
 | `stop_before_close_min` | 20 | stop quoting this close to the market close |
 | `stale_obs_min` / `stale_forecast_h` | 100 / 4 | data age limits |
